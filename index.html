@@ -1299,12 +1299,45 @@ function visible(node,value){
 // Keep each subject in its own plane all the way from the cloud to the foreground.
 const mix=(a,b,t)=>a+(b-a)*t;
 function highlightSlots(chapter){return chapter.highlightSlots||[]}
-function focusCycles(chapter){return customHighlights&&chapter.owner>0&&chapter.owner<5?Math.max(1,highlightSlots(chapter).length):1}
+// A single close-up phase lays all chosen photos into an aspect-aware, staggered gallery.
+function customGallery(chapter){
+  const ids=highlightSlots(chapter);
+  if(!ids.length)return new Map();
+  const cards=ids.map(slot=>chapter.cards[slot]);
+  const aspects=cards.map(({b})=>{const img=b.firstElementChild;return img.naturalWidth/Math.max(1,img.naturalHeight)||1.4});
+  const key=W+'x'+H+'|'+aspects.join(',');
+  if(chapter.gallery?.key===key)return chapter.gallery.map;
+  const n=cards.length,aw=W*(mobile?.75:.80),ah=H*(mobile?.64:.70),gap=Math.max(8,Math.min(30,Math.min(W,H)*.055/Math.sqrt(Math.max(1,n/5))));
+  let best=null;
+  for(let rows=1;rows<=Math.min(n,Math.ceil(Math.sqrt(n*(mobile?1.75:.8)))+2);rows++){
+    const groups=[];let offset=0;
+    for(let r=0;r<rows;r++){
+      const count=Math.floor((n+rows-r-1)/rows);const list=aspects.slice(offset,offset+count);groups.push({offset,count,ratio:list.reduce((a,b)=>a+b,0)});offset+=count;
+    }
+    if(offset!==n||groups.some(g=>!g.count))continue;
+    const heights=groups.map(g=>Math.min(ah,(aw-gap*(g.count-1))/g.ratio));
+    const scale=Math.min(1,(ah-gap*(rows-1))/heights.reduce((a,b)=>a+b,0));
+    const hs=heights.map(h=>Math.max(1,h*scale));
+    const areas=groups.flatMap((g,i)=>aspects.slice(g.offset,g.offset+g.count).map(a=>hs[i]*hs[i]*a));
+    const score=areas.reduce((a,b)=>a+b,0)*.65+Math.min(...areas)*n*.35;
+    if(!best||score>best.score)best={groups,hs,score};
+  }
+  const map=new Map();
+  if(best){
+    const total=best.hs.reduce((a,b)=>a+b,0)+gap*(best.groups.length-1);let y=-total/2;
+    best.groups.forEach((g,r)=>{
+      const h=best.hs[r],widths=aspects.slice(g.offset,g.offset+g.count).map(a=>a*h);const rw=widths.reduce((a,b)=>a+b,0)+gap*(g.count-1);
+      const shift=(r%2?1:-1)*Math.min((aw-rw)/2,W*.025);let x=-rw/2+shift;
+      widths.forEach((w,i)=>{const j=g.offset+i;const wiggle=n<=6?(i%2?1:-1)*Math.min(gap*.16,(ah-total)/4):0;map.set(ids[j],{w,h,x:x+w/2,y:y+h/2+wiggle,rz:0});x+=w+gap});y+=h+gap;
+    });
+  }
+  chapter.gallery={key,map};return map;
+}
 function feature(chapter,card){
   if(!chapter.cards.length)return null;
   const k=chapter.owner;
-  const selected=customHighlights?highlightSlots(chapter):null;
-  const order=selected!==null?selected.slice(Math.floor(autoTime/7.9),Math.floor(autoTime/7.9)+1):demo&&chapter.cards.length===9?[[],[1],[0,6],[1],[2,3],[]][k] : (chapter.cards.length>1 && k%2===0?[0,1]:[0]);
+  if(customHighlights)return customGallery(chapter).get(card.slot)||null;
+  const order=demo&&chapter.cards.length===9?[[],[1],[0,6],[1],[2,3],[]][k] : (chapter.cards.length>1 && k%2===0?[0,1]:[0]);
   if(order.length===2){
     const axis=mobile?'y':'x';
     order.sort((a,b)=>chapter.cards[a][axis]-chapter.cards[b][axis]);
@@ -1382,7 +1415,7 @@ function frame(now){
   if(playing&&dt>0&&depth===goal){
     autoTime+=dt;
     if(goal===end)playing=false;
-    else if(autoTime>=(goal===0?4.6:reduce?5.8:7.9*focusCycles(pages[goal]))){goal++;autoTime=0}
+    else if(autoTime>=(goal===0?4.6:reduce?5.8:7.9)){goal++;autoTime=0}
   }
   if(goal!==destination){
     launch=depth;
@@ -1421,7 +1454,7 @@ function frame(now){
     $('again').style.opacity=ease((mosaicTime-.89)/.11);
   }
   // A softer, eased blend lets manual navigation interrupt a close-up.
-  const focusTime=customHighlights?autoTime%7.9:autoTime;
+  const focusTime=autoTime;
   const hasFocus=!customHighlights||highlightSlots(pages[current]).length>0;
   const targetFocus=playing&&!reduce&&section>0&&section<5&&hasFocus?ease((focusTime-1.75)/1.75)*(1-ease((focusTime-5.38)/1.87)):0;
   if(!holding)focus=targetFocus||Math.max(0,focus-real*3.1);
@@ -1915,7 +1948,7 @@ $('download').onclick=()=>{
   const html=pristine.replace(/(<script type="application\/json" id="collection">)[^<]*/,(_,tag)=>tag+collection);
   const href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
   const link=el('a','',document.body);
-  link.href=href;link.download='2026-我的拾光-V16-'+new Date().toISOString().slice(0,19).replace(/[-:T]/g,'')+'.html';
+  link.href=href;link.download='2026-我的拾光-V17-'+new Date().toISOString().slice(0,19).replace(/[-:T]/g,'')+'.html';
   link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(href),60000);
   toast('已请求下载影展，网页包含全部导入照片和展示设置。');
